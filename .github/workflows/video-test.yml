@@ -13,10 +13,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
-    env:
-      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/pw-browsers
-      NODE_PATH: ${{ runner.temp }}/pw-package/node_modules
-
     strategy:
       fail-fast: false
       max-parallel: 5
@@ -32,11 +28,16 @@ jobs:
         with:
           node-version: 20
 
+      - name: Set Playwright Paths
+        run: |
+          echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/pw-browsers" >> "$GITHUB_ENV"
+          echo "NODE_PATH=$RUNNER_TEMP/pw-package/node_modules" >> "$GITHUB_ENV"
+
       - name: Cache npm Packages
         uses: actions/cache@v4
         with:
           path: ~/.npm
-          key: ${{ runner.os }}-isolated-playwright-156-v1
+          key: ${{ runner.os }}-isolated-playwright-156-v2
           restore-keys: |
             ${{ runner.os }}-isolated-playwright-
 
@@ -75,20 +76,19 @@ jobs:
         run: |
           node <<'NODE'
           const fs = require('fs');
-          const path = require('path');
           const { chromium } = require('playwright');
 
           async function main() {
             const browserPath = process.env.PLAYWRIGHT_BROWSERS_PATH;
 
             console.log('Browser cache directory:', browserPath);
-            console.log('Installed browser directories:');
 
             if (fs.existsSync(browserPath)) {
+              console.log('Installed browser directories:');
               console.log(fs.readdirSync(browserPath));
             }
 
-            console.log('Launching Chromium using isolated Playwright...');
+            console.log('Launching Chromium...');
 
             const browser = await chromium.launch({
               headless: true
@@ -157,9 +157,7 @@ jobs:
             });
 
             try {
-              console.log(
-                `Starting session ${process.env.SESSION_ID}`
-              );
+              console.log(`Starting session ${process.env.SESSION_ID}`);
 
               for (const video of config.videos) {
                 console.log(`\nOpening video ${video.id}`);
@@ -174,8 +172,6 @@ jobs:
                   );
                 }
 
-                console.log(`Video ${video.id}: Navigating...`);
-
                 await page.goto(video.url, {
                   waitUntil: 'domcontentloaded',
                   timeout: 60000
@@ -184,8 +180,6 @@ jobs:
                 console.log(`Video ${video.id}: Page loaded`);
 
                 const player = page.locator('video').first();
-
-                console.log(`Video ${video.id}: Waiting for player...`);
 
                 await player.waitFor({
                   state: 'visible',
@@ -201,9 +195,7 @@ jobs:
                   if (videoElement.readyState < 1) {
                     await new Promise((resolve, reject) => {
                       const timer = setTimeout(() => {
-                        reject(
-                          new Error('Metadata loading timed out')
-                        );
+                        reject(new Error('Metadata loading timed out'));
                       }, 30000);
 
                       videoElement.addEventListener(
@@ -238,10 +230,6 @@ jobs:
                   ) {
                     throw new Error('Invalid video duration');
                   }
-
-                  console.log(
-                    `Metadata loaded. Duration: ${videoElement.duration}s`
-                  );
 
                   await videoElement.play();
 
@@ -284,9 +272,7 @@ jobs:
 
                 const result = await player.evaluate(video => ({
                   currentTime: video.currentTime,
-                  duration: video.duration,
-                  paused: video.paused,
-                  ended: video.ended
+                  duration: video.duration
                 }));
 
                 const actualPercent =
