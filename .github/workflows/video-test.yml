@@ -10,7 +10,7 @@ on:
 jobs:
   playback-test:
     name: Playback Session ${{ matrix.session }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     strategy:
@@ -37,7 +37,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.npm
-          key: ${{ runner.os }}-isolated-playwright-156-v2
+          key: ${{ runner.os }}-isolated-playwright-156-ubuntu2404-v1
           restore-keys: |
             ${{ runner.os }}-isolated-playwright-
 
@@ -75,18 +75,13 @@ jobs:
       - name: Verify Browser Installation and Launch
         run: |
           node <<'NODE'
-          const fs = require('fs');
           const { chromium } = require('playwright');
 
           async function main() {
-            const browserPath = process.env.PLAYWRIGHT_BROWSERS_PATH;
-
-            console.log('Browser cache directory:', browserPath);
-
-            if (fs.existsSync(browserPath)) {
-              console.log('Installed browser directories:');
-              console.log(fs.readdirSync(browserPath));
-            }
+            console.log(
+              'Browser cache directory:',
+              process.env.PLAYWRIGHT_BROWSERS_PATH
+            );
 
             console.log('Launching Chromium...');
 
