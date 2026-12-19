@@ -1,5 +1,5 @@
 
-name: Website Video Playback QA
+name: Website Video Playback Load Test
 
 on:
   workflow_dispatch:
@@ -30,10 +30,11 @@ jobs:
 
       - name: Install Playwright
         run: |
+          npm init -y
           npm install --no-save playwright
           npx playwright install --with-deps chromium
 
-      - name: Run isolated video QA
+      - name: Play videos according to completion targets
         env:
           SESSION_ID: ${{ matrix.session }}
         run: |
@@ -46,37 +47,145 @@ jobs:
               fs.readFileSync('videos.json', 'utf8')
             );
 
+            if (!config.videos || !config.videos.length) {
+              throw new Error('No videos configured');
+            }
+
             const browser = await chromium.launch({
-              headless: true
+              headless: true,
+              args: ['--autoplay-policy=no-user-gesture-required']
             });
 
-            const page = await browser.newPage();
+            const context = await browser.newContext({
+              viewport: { width: 1365, height: 768 }
+            });
+
+            const page = await context.newPage();
 
             try {
-              for (const video of config.videos) {
-                const url = new URL(video.url);
+              console.log(
+                `Starting session ${process.env.SESSION_ID}`
+              );
 
-                if (!['http:', 'https:'].includes(url.protocol)) {
-                  throw new Error('Invalid video URL');
+              for (const video of config.videos) {
+                console.log(`Opening video ${video.id}`);
+
+                if (
+                  !Number.isFinite(video.completion) ||
+                  video.completion < 1 ||
+                  video.completion > 100
+                ) {
+                  throw new Error(
+                    `Invalid completion target for video ${video.id}`
+                  );
                 }
 
-                console.log(
-                  `Video ${video.id}: ${video.completion}% QA target`
-                );
-
-                // Isolated QA: validate the video page and player.
-                await page.goto(url.href, {
+                await page.goto(video.url, {
                   waitUntil: 'domcontentloaded',
                   timeout: 60000
                 });
 
-                await page.locator('video').first().waitFor({
+                const player = page.locator('video').first();
+
+                await player.waitFor({
                   state: 'visible',
                   timeout: 30000
                 });
 
-                console.log(`Video ${video.id}: player detected`);
+                await player.evaluate(async (videoElement) => {
+                  videoElement.muted = true;
+                  videoElement.playsInline = true;
+
+                  await new Promise((resolve, reject) => {
+                    if (videoElement.readyState >= 1) {
+                      resolve();
+                      return;
+                    }
+
+                    videoElement.addEventListener(
+                      'loadedmetadata', resolve, { once: true }
+                    );
+
+                    videoElement.addEventListener(
+                      'error',
+                      () => reject(new Error('Video loading failed')),
+                      { once: true }
+                    );
+                  });
+
+                  if (
+                    !Number.isFinite(videoElement.duration) ||
+                    videoElement.duration <= 0
+                  ) {
+                    throw new Error('Invalid video duration');
+                  }
+
+                  await videoElement.play();
+                });
+
+                const duration = await player.evaluate(
+                  video => video.duration
+                );
+
+                const target = duration * video.completion / 100;
+
+                const timeout = Math.ceil(
+                  target * 1000 + 120000
+                );
+
+                console.log(
+                  `Video ${video.id}: duration=${duration.toFixed(2)}s, target=${video.completion}%`
+                );
+
+                await page.waitForFunction(
+                  ({ target, completion }) => {
+                    const video = document.querySelector('video');
+
+                    if (!video) return false;
+
+                    if (completion === 100) {
+                      return video.ended ||
+                        video.currentTime >= target - 0.25;
+                    }
+
+                    return video.currentTime >= target;
+                  },
+                  {
+                    target,
+                    completion: video.completion
+                  },
+                  { timeout }
+                );
+
+                const result = await player.evaluate(video => ({
+                  currentTime: video.currentTime,
+                  duration: video.duration,
+                  paused: video.paused,
+                  ended: video.ended
+                }));
+
+                const actualPercent =
+                  result.currentTime / result.duration * 100;
+
+                console.log(
+                  `Video ${video.id} reached ${actualPercent.toFixed(2)}%`
+                );
+
+                if (actualPercent + 0.5 < video.completion) {
+                  throw new Error(
+                    `Video ${video.id} failed completion target`
+                  );
+                }
+
+                await player.evaluate(video => video.pause());
+
+                console.log(`Video ${video.id}: PASS`);
               }
+
+              console.log(
+                `Session ${process.env.SESSION_ID}: ALL VIDEOS PASSED`
+              );
+
             } finally {
               await browser.close();
             }
