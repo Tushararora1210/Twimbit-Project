@@ -1,0 +1,25 @@
+
+name: Video Playback Test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3, 4, 5]
+
+    steps:
+      - name: Show Runner and IP
+        run: |
+          echo "Runner: ${{ matrix.runner }}"
+          echo "Public IP:"
+          curl -s https://api.ipify.org
+          echo ""
+
+      - name: Wait for test completion
+        run: sleep 10
