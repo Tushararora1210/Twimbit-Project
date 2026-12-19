@@ -1,9 +1,8 @@
 
-name: Video Playback Validation
+name: Website Video Playback QA
 
 on:
   workflow_dispatch:
-
   schedule:
     - cron: "0,40 * * * *"
 
@@ -11,79 +10,39 @@ permissions:
   contents: read
 
 jobs:
-  validate:
+  playback-test:
     runs-on: ubuntu-latest
 
     strategy:
       fail-fast: false
-      max-parallel: 50
+      max-parallel: 5
       matrix:
-        session: [
-          1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
-          11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
-          21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-          31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
-          41, 42, 43, 44, 45, 46, 47, 48, 49, 50
-        ]
+        session: [1, 2, 3, 4, 5]
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Configure 9 Videos
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
         run: |
-          cat > videos.json <<'EOF'
-          [
-            {"url":"https://www.youtube.com/watch?v=2rDkpPfeOnY","completion":100},
-            {"url":"https://www.youtube.com/watch?v=iVvS57P4_VA","completion":80},
-            {"url":"https://www.youtube.com/watch?v=cNY0T23pl8E","completion":75},
-            {"url":"https://www.youtube.com/watch?v=0W3hP6_QiZg","completion":100},
-            {"url":"https://www.youtube.com/watch?v=utpYnyie898","completion":80},
-            {"url":"https://www.youtube.com/watch?v=VbTXPSsDQAk","completion":75},
-            {"url":"https://www.youtube.com/watch?v=BlpmQPGcjFw","completion":100},
-            {"url":"https://www.youtube.com/watch?v=K7Mfv936MRo","completion":80},
-            {"url":"https://www.youtube.com/watch?v=zFpvXLCm8bY","completion":100}
-          ]
-          EOF
+          npm ci
+          npx playwright install --with-deps chromium
 
-      - name: Validate Video Configuration
-        run: |
-          python3 -c '
-          import json
-          videos = json.load(open("videos.json"))
-          assert len(videos) == 9
-          for video in videos:
-              assert 0 < video["completion"] <= 100
-          print("All 9 video configurations validated")
-          '
+      - name: Run video playback tests
+        env:
+          TEST_BASE_URL: ${{ secrets.TEST_BASE_URL }}
+          SESSION_ID: ${{ matrix.session }}
+        run: npx playwright test tests/video-playback.spec.js
 
-      - name: Get Public IP
-        run: |
-          IP=$(curl -4 -s https://api.ipify.org)
-          echo "Session: ${{ matrix.session }}"
-          echo "Public IP: $IP"
-
-      - name: Check Video Availability
-        run: |
-          python3 - <<'PY'
-          import json
-          import urllib.request
-
-          videos = json.load(open("videos.json"))
-
-          for i, video in enumerate(videos, 1):
-              url = video["url"]
-              print(f"Video {i}: {url}")
-              print(f"Configured completion target: {video['completion']}%")
-
-              try:
-                  req = urllib.request.Request(
-                      url,
-                      method="HEAD",
-                      headers={"User-Agent": "Mozilla/5.0"}
-                  )
-                  with urllib.request.urlopen(req, timeout=20) as response:
-                      print(f"HTTP Status: {response.status}")
-              except Exception as e:
-                  print(f"Availability check failed: {e}")
-          PY
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playback-report-${{ matrix.session }}
+          path: test-results/
+          if-no-files-found: ignore
