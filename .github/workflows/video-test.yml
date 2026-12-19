@@ -13,6 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/pw-browsers
+      NODE_PATH: ${{ runner.temp }}/pw-package/node_modules
+
     strategy:
       fail-fast: false
       max-parallel: 5
@@ -32,53 +36,59 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.npm
-          key: ${{ runner.os }}-npm-playwright-v2
+          key: ${{ runner.os }}-isolated-playwright-156-v1
           restore-keys: |
-            ${{ runner.os }}-npm-playwright-
+            ${{ runner.os }}-isolated-playwright-
 
-      - name: Clean and Install Playwright
+      - name: Install Isolated Playwright
         run: |
-          rm -rf node_modules
-          npm install --no-save --no-package-lock playwright@1.56.0
+          mkdir -p "$RUNNER_TEMP/pw-package"
 
-      - name: Verify Playwright Versions
+          npm install \
+            --prefix "$RUNNER_TEMP/pw-package" \
+            --no-save \
+            --no-package-lock \
+            playwright@1.56.0
+
+      - name: Verify Exact Playwright Installation
         run: |
           echo "Node module version:"
           node -p "require('playwright/package.json').version"
 
-          echo "Playwright CLI version:"
-          ./node_modules/.bin/playwright --version
-
-          echo "Playwright Core version:"
+          echo "Core version:"
           node -p "require('playwright-core/package.json').version"
 
-      - name: Install Chromium Headless Shell
-        run: |
-          ./node_modules/.bin/playwright install --with-deps --only-shell chromium
+          echo "CLI version:"
+          node "$RUNNER_TEMP/pw-package/node_modules/playwright/cli.js" --version
 
-      - name: Verify Installed Browser
+          echo "Resolved module:"
+          node -p "require.resolve('playwright')"
+
+      - name: Install Matching Chromium Headless Shell
+        run: |
+          rm -rf "$PLAYWRIGHT_BROWSERS_PATH"
+          mkdir -p "$PLAYWRIGHT_BROWSERS_PATH"
+
+          node "$RUNNER_TEMP/pw-package/node_modules/playwright/cli.js" install --with-deps --only-shell chromium
+
+      - name: Verify Browser Installation and Launch
         run: |
           node <<'NODE'
           const fs = require('fs');
+          const path = require('path');
           const { chromium } = require('playwright');
 
-          const executable = chromium.executablePath();
+          async function main() {
+            const browserPath = process.env.PLAYWRIGHT_BROWSERS_PATH;
 
-          console.log('Expected browser executable:', executable);
-          console.log('Browser executable exists:', fs.existsSync(executable));
+            console.log('Browser cache directory:', browserPath);
+            console.log('Installed browser directories:');
 
-          if (!fs.existsSync(executable)) {
-            throw new Error('Expected Chromium headless shell was not installed');
-          }
-          NODE
+            if (fs.existsSync(browserPath)) {
+              console.log(fs.readdirSync(browserPath));
+            }
 
-      - name: Verify Chromium Launch
-        run: |
-          node <<'NODE'
-          const { chromium } = require('playwright');
-
-          (async () => {
-            console.log('Testing Chromium headless launch...');
+            console.log('Launching Chromium using isolated Playwright...');
 
             const browser = await chromium.launch({
               headless: true
@@ -86,8 +96,15 @@ jobs:
 
             console.log('Chromium launched successfully!');
 
+            const page = await browser.newPage();
+            await page.goto('about:blank');
+
+            console.log('Test page loaded successfully.');
+
             await browser.close();
-          })().catch(error => {
+          }
+
+          main().catch(error => {
             console.error(error);
             process.exit(1);
           });
@@ -181,8 +198,6 @@ jobs:
                   videoElement.muted = true;
                   videoElement.playsInline = true;
 
-                  console.log('Waiting for video metadata...');
-
                   if (videoElement.readyState < 1) {
                     await new Promise((resolve, reject) => {
                       const timer = setTimeout(() => {
@@ -232,8 +247,6 @@ jobs:
 
                   console.log('Playback started');
                 });
-
-                console.log(`Video ${video.id}: Playback initiated`);
 
                 const duration = await player.evaluate(
                   video => video.duration
