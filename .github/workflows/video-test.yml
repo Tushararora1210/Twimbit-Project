@@ -43,25 +43,29 @@ jobs:
         run: |
           node -e "console.log('Playwright version:', require('playwright/package.json').version)"
 
-      - name: Install Chromium Headless Shell
+      - name: Install Chromium and Dependencies
         run: |
-          ./node_modules/.bin/playwright install --with-deps --only-shell chromium
+          ./node_modules/.bin/playwright install --with-deps chromium
 
-      - name: Verify Chromium Executable
+      - name: Verify Chromium Launch
         run: |
           node <<'NODE'
-          const fs = require('fs');
           const { chromium } = require('playwright');
 
-          const executable = chromium.executablePath();
+          (async () => {
+            console.log('Testing Chromium launch...');
 
-          console.log('Chromium executable:', executable);
+            const browser = await chromium.launch({
+              headless: true
+            });
 
-          if (!fs.existsSync(executable)) {
-            throw new Error('Chromium headless shell is missing!');
-          }
+            console.log('Chromium launched successfully!');
 
-          console.log('Chromium executable verified successfully.');
+            await browser.close();
+          })().catch(error => {
+            console.error(error);
+            process.exit(1);
+          });
           NODE
 
       - name: Run Video Playback Tests
@@ -150,7 +154,7 @@ jobs:
 
                 console.log(`Video ${video.id}: Player visible`);
 
-                await player.evaluate(async (videoElement) => {
+                await player.evaluate(async videoElement => {
                   videoElement.muted = true;
                   videoElement.playsInline = true;
 
