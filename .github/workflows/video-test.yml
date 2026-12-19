@@ -43,9 +43,9 @@ jobs:
         run: |
           node -e "console.log('Playwright version:', require('playwright/package.json').version)"
 
-      - name: Install Chromium and Dependencies
+      - name: Install Chromium Headless Shell
         run: |
-          ./node_modules/.bin/playwright install --with-deps chromium
+          ./node_modules/.bin/playwright install --with-deps --only-shell chromium
 
       - name: Verify Chromium Launch
         run: |
@@ -53,13 +53,13 @@ jobs:
           const { chromium } = require('playwright');
 
           (async () => {
-            console.log('Testing Chromium launch...');
+            console.log('Testing Chromium headless launch...');
 
             const browser = await chromium.launch({
               headless: true
             });
 
-            console.log('Chromium launched successfully!');
+            console.log('Chromium headless shell launched successfully!');
 
             await browser.close();
           })().catch(error => {
@@ -105,9 +105,7 @@ jobs:
             });
 
             page.on('pageerror', error => {
-              console.log(
-                `[Browser Error] ${error.message}`
-              );
+              console.log(`[Browser Error] ${error.message}`);
             });
 
             page.on('requestfailed', request => {
