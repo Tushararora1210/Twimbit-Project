@@ -32,20 +32,45 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.npm
-          key: ${{ runner.os }}-npm-playwright-v1
+          key: ${{ runner.os }}-npm-playwright-v2
           restore-keys: |
             ${{ runner.os }}-npm-playwright-
 
-      - name: Install Playwright
-        run: npm install --no-save --no-package-lock playwright@1.56.0
-
-      - name: Verify Playwright Version
+      - name: Clean and Install Playwright
         run: |
-          node -e "console.log('Playwright version:', require('playwright/package.json').version)"
+          rm -rf node_modules
+          npm install --no-save --no-package-lock playwright@1.56.0
+
+      - name: Verify Playwright Versions
+        run: |
+          echo "Node module version:"
+          node -p "require('playwright/package.json').version"
+
+          echo "Playwright CLI version:"
+          ./node_modules/.bin/playwright --version
+
+          echo "Playwright Core version:"
+          node -p "require('playwright-core/package.json').version"
 
       - name: Install Chromium Headless Shell
         run: |
           ./node_modules/.bin/playwright install --with-deps --only-shell chromium
+
+      - name: Verify Installed Browser
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const { chromium } = require('playwright');
+
+          const executable = chromium.executablePath();
+
+          console.log('Expected browser executable:', executable);
+          console.log('Browser executable exists:', fs.existsSync(executable));
+
+          if (!fs.existsSync(executable)) {
+            throw new Error('Expected Chromium headless shell was not installed');
+          }
+          NODE
 
       - name: Verify Chromium Launch
         run: |
@@ -59,7 +84,7 @@ jobs:
               headless: true
             });
 
-            console.log('Chromium headless shell launched successfully!');
+            console.log('Chromium launched successfully!');
 
             await browser.close();
           })().catch(error => {
